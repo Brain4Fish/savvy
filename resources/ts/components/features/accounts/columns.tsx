@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ColumnDef } from '@tanstack/react-table'
-import { Pencil, Trash2, MoreHorizontal } from 'lucide-react'
+import { Scale, Pencil, Trash2, MoreHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -31,6 +31,7 @@ function formatBalance(amount: number, currency?: { symbol: string; decimals: nu
 
 export const createAccountColumns = (
     onDelete: (id: number) => void,
+    onAdjust: (id: number) => void,
     isReadOnly?: boolean
 ): ColumnDef<Account>[] => [
     {
@@ -103,6 +104,10 @@ export const createAccountColumns = (
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => onAdjust(row.original.id)}>
+                        <Scale className="mr-2 size-4" />
+                        {isReadOnly ? 'Balance history' : 'Adjust balance'}
+                    </DropdownMenuItem>
                     <DropdownMenuItem asChild>
                         <Link to={`/accounts/${row.original.id}/edit`}>
                             <Pencil className="mr-2 size-4" />

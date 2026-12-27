@@ -93,30 +93,28 @@ class Account extends Model
         return $this->calculateRegularBalance();
     }
 
-    private function calculateRegularBalance(): float
+    public function adjustments(): HasMany
     {
-        $income = $this->transactions()->where('type', 'income')->sum('amount');
-        $expense = $this->transactions()->where('type', 'expense')->sum('amount');
-        $transferOut = $this->transactions()->where('type', 'transfer')->sum('amount');
-        $transferIn = Transaction::where('to_account_id', $this->id)->sum('to_amount');
+        return $this->hasMany(BalanceAdjustment::class);
+    }
 
-        // Debt collection: money received from someone who owed you
-        $debtCollectionIn = $this->transactions()
-            ->where('type', 'debt_collection')
-            ->sum('amount');
+    public function calculateRegularBalance(?string $beforeDate = null): float
+    {
+        $entries = $this->transactions();
+        $transfersIn = Transaction::where('to_account_id', $this->id);
+        $adjustments = $this->adjustments();
 
-        // Debt payment: money paid to reduce your debt
-        $debtPaymentOut = $this->transactions()
-            ->where('type', 'debt_payment')
-            ->sum('amount');
+        if ($beforeDate !== null) {
+            $entries->where('date', '<', $beforeDate);
+            $transfersIn->where('date', '<', $beforeDate);
+            $adjustments->where('date', '<', $beforeDate);
+        }
 
-        return $this->initial_balance
-            + $income
-            - $expense
-            - $transferOut
-            + $transferIn
-            + $debtCollectionIn
-            - $debtPaymentOut;
+        $income = (clone $entries)->whereIn('type', ['income', 'debt_collection'])->sum('amount');
+        $expense = $entries->whereIn('type', ['expense', 'transfer', 'debt_payment'])->sum('amount');
+
+        return round((float) $this->initial_balance + $income - $expense
+            + $transfersIn->sum('to_amount') + $adjustments->sum('amount'), 8);
     }
 
     private function calculateDebtBalance(): float

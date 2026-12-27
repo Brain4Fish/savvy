@@ -16,7 +16,29 @@ export interface AccountsResponse {
     summary?: AccountsSummary
 }
 
+export interface BalanceAdjustmentInput {
+    balance: string
+    expected_balance: number
+    comment?: string
+}
+
+export interface AccountReconciliation {
+    date: string
+    balance: number
+    history: {
+        id: number
+        createdAt: string
+        before: number
+        after: number
+        amount: number
+        comment: string | null
+    }[]
+}
+
 export interface BalanceHistorySeries {
+    adjustments?: { date: string; amount: number }[]
+    currencyCode?: string
+    decimals?: number
     name: string
     type: string
     data: number[]
@@ -57,6 +79,12 @@ export const accountsApi = {
 
     getById: (id: number | string) =>
         api.get<Account>(`${ENDPOINT}/${id}`),
+
+    getAdjustments: (id: number) =>
+        api.get<AccountReconciliation>(`${ENDPOINT}/${id}/adjustments`),
+
+    adjustBalance: (id: number, input: BalanceAdjustmentInput) =>
+        api.post<void>(`${ENDPOINT}/${id}/adjustments`, input),
 
     create: (data: AccountFormData) =>
         api.post<Account, AccountFormData>(ENDPOINT, data),
