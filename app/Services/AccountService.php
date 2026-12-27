@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\BalanceAdjustment;
 use App\Models\Currency;
 use App\Support\AppTime;
 use Illuminate\Database\Eloquent\Collection;
@@ -74,15 +75,14 @@ class AccountService
         // Calculate initial balance before start date for each account
         $runningBalances = [];
         foreach ($accounts as $account) {
-            $runningBalances[$account->id] = $this->getAccountBalanceBeforeDate($account, $startDate);
+            $runningBalances[$account->id] = $account->calculateRegularBalance($startDate);
         }
 
         // Get all transactions in the date range for active accounts
         // Use Carbon dates to handle datetime fields properly
-        $start = \Carbon\Carbon::parse($startDate)->startOfDay();
         $end = \Carbon\Carbon::parse($endDate)->endOfDay();
 
-        $transactions = \App\Models\Transaction::whereBetween('date', [$start, $end])
+        $transactions = \App\Models\Transaction::whereBetween('date', [$startDate, $end])
             ->where(function ($query) use ($accountIds) {
                 $query->whereIn('account_id', $accountIds)
                     ->orWhereIn('to_account_id', $accountIds);
@@ -92,6 +92,12 @@ class AccountService
 
         // Group transactions by date string
         $transactionsByDate = $transactions->groupBy(fn ($t) => $t->date->format('Y-m-d'));
+
+        $adjustmentsByDate = BalanceAdjustment::whereIn('account_id', $accountIds)
+            ->whereBetween('date', [$startDate, $endDate])
+            ->orderBy('id')
+            ->get()
+            ->groupBy('date');
 
         // Generate all dates in range
         $dates = [];
@@ -109,12 +115,24 @@ class AccountService
             $seriesData[$account->id] = [
                 'name' => $account->name,
                 'type' => $account->type,
+                'adjustments' => [],
+                'currencyCode' => $account->currency->code,
+                'decimals' => $account->currency->decimals,
                 'data' => [],
             ];
         }
         $totalData = [];
 
         foreach ($dates as $date) {
+            foreach ($adjustmentsByDate->get($date, []) as $adjustment) {
+                $id = $adjustment->account_id;
+                $runningBalances[$id] += $adjustment->amount;
+                $seriesData[$id]['adjustments'][] = [
+                    'date' => $date,
+                    'amount' => $adjustment->amount,
+                ];
+            }
+
             // Apply transactions for this date
             if (isset($transactionsByDate[$date])) {
                 foreach ($transactionsByDate[$date] as $transaction) {
@@ -178,32 +196,6 @@ class AccountService
             'currency' => $baseCurrency->symbol,
             'decimals' => $decimals,
         ];
-    }
-
-    private function getAccountBalanceBeforeDate(Account $account, string $date): float
-    {
-        // Income + debt collections (money coming in)
-        $income = $account->transactions()
-            ->whereIn('type', ['income', 'debt_collection'])
-            ->where('date', '<', $date)
-            ->sum('amount');
-
-        // Expenses + debt payments (money going out)
-        $expense = $account->transactions()
-            ->whereIn('type', ['expense', 'debt_payment'])
-            ->where('date', '<', $date)
-            ->sum('amount');
-
-        $transferOut = $account->transactions()
-            ->where('type', 'transfer')
-            ->where('date', '<', $date)
-            ->sum('amount');
-
-        $transferIn = \App\Models\Transaction::where('to_account_id', $account->id)
-            ->where('date', '<', $date)
-            ->sum('to_amount');
-
-        return (float) $account->initial_balance + $income - $expense - $transferOut + $transferIn;
     }
 
     public function getSummary(?int $baseCurrencyId = null): array

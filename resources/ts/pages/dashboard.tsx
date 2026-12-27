@@ -36,6 +36,7 @@ import { useOverviewMetrics } from '@/hooks/use-reports'
 import type { ReportFilters } from '@/pages/reports/types'
 import { cn, formatAmount, parseDate, formatShortDate as formatDate } from '@/lib/utils'
 import { useMemo, useState } from 'react'
+import { format as chartFormat } from 'echarts'
 import ReactECharts from 'echarts-for-react'
 import { useTheme } from '@/hooks/use-theme'
 import { Link, useNavigate } from 'react-router-dom'
@@ -226,7 +227,21 @@ export default function DashboardPage() {
 
         const isDark = theme === 'dark'
 
+        const corrections = new Map<string, string[]>()
         const series = historyData.series.map((s, index) => {
+            const days = new Set<number>()
+            for (const adjustment of s.adjustments ?? []) {
+                const date = adjustment.date
+                const day = historyData.dates.indexOf(date)
+                if (day < 0) continue
+                days.add(day)
+                const amount = formatAmount(adjustment.amount, s.decimals, s.currencyCode)
+                const sign = adjustment.amount > 0 ? '+' : ''
+                const items = corrections.get(date) ?? []
+                items.push(chartFormat.encodeHTML(s.name + ' · ' + sign + amount))
+                corrections.set(date, items)
+            }
+
             const isTotal = s.type === 'total'
             const color = isTotal ? '#6366f1' : CHART_COLORS[index % CHART_COLORS.length]
 
@@ -235,6 +250,14 @@ export default function DashboardPage() {
                 type: 'line',
                 smooth: true,
                 data: s.data,
+                markPoint: {
+                    symbol: 'diamond',
+                    symbolSize: 15,
+                    silent: true,
+                    label: { show: false },
+                    itemStyle: { color, borderColor: isDark ? '#111827' : '#fff', borderWidth: 2 },
+                    data: Array.from(days, day => ({ coord: [day, s.data[day]] })),
+                },
                 lineStyle: {
                     color,
                     width: isTotal ? 3 : 2,
@@ -273,6 +296,18 @@ export default function DashboardPage() {
         return {
             tooltip: {
                 trigger: 'axis',
+                confine: true,
+                formatter: (items: { dataIndex: number; seriesName: string; marker: string; value: number }[]) => {
+                    if (!items.length) return ''
+                    const date = historyData.dates[items[0].dataIndex]
+                    const lines = items.map(item =>
+                        item.marker + ' ' + chartFormat.encodeHTML(item.seriesName) + ' · ' +
+                        chartFormat.encodeHTML(formatAmount(item.value, historyData.decimals, historyData.currency))
+                    )
+                    const entries = corrections.get(date)
+                    if (entries) lines.push('<b>Balance adjustments</b>', ...entries)
+                    return [chartFormat.encodeHTML(date), ...lines].join('<br/>')
+                },
                 backgroundColor: isDark ? '#1f2937' : '#ffffff',
                 borderColor: isDark ? '#374151' : '#e5e7eb',
                 textStyle: { color: isDark ? '#f3f4f6' : '#1f2937' },
@@ -295,10 +330,11 @@ export default function DashboardPage() {
             xAxis: {
                 type: 'category',
                 boundaryGap: false,
-                data: historyData.dates.map(formatLabel),
+                data: historyData.dates,
                 axisLine: { lineStyle: { color: isDark ? '#374151' : '#e5e7eb' } },
                 axisLabel: {
                     color: isDark ? '#9ca3af' : '#6b7280',
+                    formatter: formatLabel,
                     interval: daysDiff > 60 ? Math.floor(daysDiff / 10) : 'auto',
                 },
             },
@@ -515,6 +551,7 @@ export default function DashboardPage() {
                         {historyData && historyData.series.length > 0 ? (
                             <ReactECharts
                                 option={balanceChartOption}
+                                notMerge
                                 style={{ height: '250px' }}
                                 className="sm:[&]:!h-[300px]"
                                 opts={{ renderer: 'svg' }}

@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AutomationRuleController;
 use App\Http\Controllers\BackupController;
+use App\Http\Controllers\BalanceAdjustmentController;
 use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CurrencyController;
@@ -113,6 +114,8 @@ Route::middleware(['session', 'csrf'])->group(function () {
         Route::post('currencies/convert', [CurrencyController::class, 'convert']);
 
         Route::apiResource('accounts', AccountController::class);
+        Route::get('accounts/{account}/adjustments', [BalanceAdjustmentController::class, 'index']);
+        Route::post('accounts/{account}/adjustments', [BalanceAdjustmentController::class, 'store']);
         Route::get('accounts-balance-history', [AccountController::class, 'balanceHistory']);
         Route::get('accounts-balance-comparison', [AccountController::class, 'balanceComparison']);
 
